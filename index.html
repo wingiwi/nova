@@ -33,7 +33,7 @@ video{display:none}
 <div id="sentito"></div>
 <div id="spie"><span id="sA">Ascolto</span><span id="sV">Voce</span><span id="sF">Fotocamera</span><span id="sS">Schermo acceso</span></div>
 <div><button id="via">Accendi Nova</button><button id="prova">Prova voce</button><button id="cam" hidden>Spegni fotocamera</button><button id="rep">Copia report</button></div>
-<small style="color:#678">prova 4</small>
+<small style="color:#678">prova 5</small>
 <textarea id="testo" readonly hidden style="width:90%;height:180px"></textarea>
 <video id="v" muted playsinline></video>
 <script>
@@ -90,9 +90,12 @@ $('cam').onclick=function(){flusso?spegniCamera():camera();};
 /* ascolto */
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function ferma(){clearTimeout(timer);ultimo='';if(rec){var r=rec;rec=null;r.onaudiostart=r.onsoundstart=r.onspeechstart=r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort();}catch(e){}}ascolta=false;spia('sA',false);}
-var vivo=0;
-/* se per 15 secondi non arriva niente, l'ascolto potrebbe essere sordo: lo riavvio */
-setInterval(function(){if(ascolta&&!parla&&!timer0()&&Date.now()-vivo>15000){R.sordo++;ferma();ascoltaTra(400);}},1000);
+var vivo=0,modo=0,MODI=['normale','registrazione','automatico'],buoni={};
+function bene(){vivo=Date.now();var m=MODI[modo];if(!buoni[m]){buoni[m]=1;nota('sento suoni in modo '+m);}}
+/* se per 10 secondi non arriva niente, l'ascolto potrebbe essere sordo: lo riavvio */
+setInterval(function(){if(ascolta&&!parla&&!timer0()&&Date.now()-vivo>10000){R.sordo++;ferma();
+  /* ancora nessun suono: provo le altre modalita' audio, una per volta */
+  modo=(modo+1)%3;if(modo)sessione(modo===1?'play-and-record':'auto');nota('nessun suono per 10 s, provo modo '+MODI[modo]);ascoltaTra(600);}},1000);
 function timer0(){return ultimo!=='';}
 var att=0,rifiuti=0,saluto=false;
 function ascoltaTra(ms){clearTimeout(att);att=setTimeout(ascoltaOra,ms);}
@@ -103,9 +106,9 @@ function ascoltaOra(){
   var r=rec=new SR();r.lang='it-IT';r.continuous=true;r.interimResults=true;
   r.onstart=function(){R.avvii++;ascolta=true;vivo=Date.now();spia('sA',true);stato('Di\' "Nova" e poi una domanda');
     if(saluto){saluto=false;setTimeout(function(){if(!parla)di('Ciao! Sono pronta, dimmi pure.');},900);}};
-  r.onaudiostart=function(){R.mic++;};r.onsoundstart=function(){R.suoni++;vivo=Date.now();};r.onspeechstart=function(){R.parlato++;vivo=Date.now();};
+  r.onaudiostart=function(){R.mic++;};r.onsoundstart=function(){R.suoni++;bene();};r.onspeechstart=function(){R.parlato++;vivo=Date.now();};
   r.onresult=function(e){
-    R.risultati++;vivo=Date.now();
+    R.risultati++;bene();
     rifiuti=0;var t='';for(var i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript;
     t=t.trim();if(!t)return;ultimo=t;$('sentito').textContent='👂 '+t;
     clearTimeout(timer);timer=setTimeout(function(){fine(t);},1300);
@@ -143,14 +146,14 @@ var vive=[];
 function sessione(t){try{if(navigator.audioSession&&navigator.audioSession.type!==t)navigator.audioSession.type=t;}catch(e){}}
 function di(t,riprova){
   ferma();clearTimeout(att);parla=true;document.body.className='parla';spia('sV',true);stato(t);
-  sessione(riprova?'play-and-record':'playback'); /* mentre parla il microfono e' spento: cosi' l'iPad non interrompe Alice */
+  /* non tocco la modalita' audio: cambiarla per far parlare Alice sembra lasciare sordo il microfono */
   var f=(t.match(/[^.!?]+[.!?]*/g)||[t]).map(function(x){return x.trim();}).filter(Boolean),k=voci(),al=k.filter(function(v){return /alice/i.test(v.name);})[0]||k[0];
   var finite=0,iniziate=0,chiuso=false,t0=0,fermo=0,visto=false,stima=t.length*75+f.length*350+1200,s=speechSynthesis;
   function chiudi(come){if(chiuso)return;chiuso=true;clearInterval(g);vive=[];
     if(!iniziate&&!visto&&!riprova){nota('voce muta, riprovo in un altro modo');di(t,true);return;}
     parla=false;document.body.className='';spia('sV',false);
     nota('voce: '+iniziate+'/'+f.length+' iniziate, '+finite+' finite, '+((Date.now()-t0)/1000).toFixed(1)+' s, chiusa da '+come+(riprova?' (secondo tentativo)':''));
-    sessione('play-and-record');ascoltaTra(900);}
+    ascoltaTra(900);}
   if(s.speaking||s.pending)s.cancel();
   setTimeout(function(){t0=Date.now();f.forEach(function(x){var u=new SpeechSynthesisUtterance(x);u.lang='it-IT';if(al)u.voice=al;vive.push(u);
     u.onstart=function(){iniziate++;R.ini++;};u.onend=function(){finite++;R.fin++;if(finite>=f.length)chiudi('fine');};
@@ -174,10 +177,10 @@ document.addEventListener('visibilitychange',function(){
 });
 function report(){
   var p='?';try{p=localStorage.getItem('nova_prima')||'?';}catch(e){}
-  return ['NOVA PAGINA - prova 4','Aperta da: '+dove,
+  return ['NOVA PAGINA - prova 5','Aperta da: '+dove,
   'Memoria: aperture '+aperture+' (secondo archivio '+R.idb+'), prima volta '+p+', permanente '+R.persist,
   'Ascolto: supportato '+(SR?'si':'no')+', in ascolto ora '+(ascolta?'si':'no')+', avvii '+R.avvii+', fini '+R.fini+', errori '+R.errori+', ultimo errore '+R.ultimoErr+', chiamate a Nova '+R.chiamate,
-  'Microfono: aperto '+R.mic+', suoni '+R.suoni+', parlato '+R.parlato+', risultati '+R.risultati+', riavvii per silenzio '+R.sordo,
+  'Microfono: aperto '+R.mic+', suoni '+R.suoni+', parlato '+R.parlato+', risultati '+R.risultati+', riavvii per silenzio '+R.sordo+', modo audio '+MODI[modo],
   'Ultima frase sentita: '+($('sentito').textContent.replace('👂 ','')||'nessuna'),
   'Alice: voci italiane '+voci().length+', frasi iniziate '+R.ini+', finite '+R.fin+', chiuse a tempo '+R.tempo,
   'Fotocamera: '+R.camera+', immagini '+R.foto+', movimento medio '+R.mov,
