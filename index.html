@@ -33,6 +33,7 @@ video{display:none}
 <div id="sentito"></div>
 <div id="spie"><span id="sA">Ascolto</span><span id="sV">Voce</span><span id="sF">Fotocamera</span><span id="sS">Schermo acceso</span></div>
 <div><button id="via">Accendi Nova</button><button id="prova">Prova voce</button><button id="rep">Copia report</button></div>
+<small style="color:#678">prova 2</small>
 <textarea id="testo" readonly hidden style="width:90%;height:180px"></textarea>
 <video id="v" muted playsinline></video>
 <script>
@@ -110,7 +111,10 @@ function comando(t){
   if(i<0)return null;
   return p.slice(i+1).join(' ')||p.slice(0,i).join(' ');
 }
-function fine(t){var c=comando(t);ferma();if(c===null){ascoltaTra(300);return;}R.chiamate++;nota('sentito: '+t);di(risposta(c));}
+var seguito=0;
+function fine(t){var c=comando(t);ferma();
+  if(c===null&&Date.now()<seguito)c=t.toLowerCase(); /* dopo 'Nova' da solo la domanda non ha bisogno del nome */
+if(c===null){ascoltaTra(300);return;}R.chiamate++;nota('sentito: '+t);seguito=c?0:Date.now()+15000;di(risposta(c));}
 function risposta(c){
   if(/che or[ae]/.test(c))return 'Sono le '+new Date().toLocaleTimeString('it-IT',{hour:'numeric',minute:'2-digit'})+'.';
   if(/che giorno/.test(c))return 'Oggi è '+new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'})+'.';
@@ -122,21 +126,29 @@ function risposta(c){
 
 /* voce di Alice */
 function voci(){try{return speechSynthesis.getVoices().filter(function(v){return /^it/i.test(v.lang);});}catch(e){return[];}}
+var vive=[];
+function sessione(t){try{if(navigator.audioSession&&navigator.audioSession.type!==t)navigator.audioSession.type=t;}catch(e){}}
 function di(t){
   ferma();clearTimeout(att);parla=true;document.body.className='parla';spia('sV',true);stato(t);
-  var f=t.match(/[^.!?]+[.!?]*/g)||[t],k=voci(),al=k.filter(function(v){return /alice/i.test(v.name);})[0]||k[0],finite=0,chiuso=false,t0=Date.now();
-  function chiudi(){if(chiuso)return;chiuso=true;clearInterval(g);parla=false;document.body.className='';spia('sV',false);ascoltaTra(500);}
-  speechSynthesis.cancel();
-  setTimeout(function(){f.forEach(function(x){var u=new SpeechSynthesisUtterance(x.trim());u.lang='it-IT';if(al)u.voice=al;
-    u.onstart=function(){R.ini++;};u.onend=function(){R.fin++;if(++finite>=f.length)chiudi();};
-    u.onerror=function(e){nota('voce: '+(e.error||'errore'));if(++finite>=f.length)chiudi();};speechSynthesis.speak(u);});},150);
-  var g=setInterval(function(){if(Date.now()-t0>6000+t.length*120){R.tempo++;nota('voce chiusa a tempo');chiudi();}},500);
+  sessione('playback'); /* mentre parla il microfono e' spento: cosi' l'iPad non interrompe Alice */
+  var f=(t.match(/[^.!?]+[.!?]*/g)||[t]).map(function(x){return x.trim();}).filter(Boolean),k=voci(),al=k.filter(function(v){return /alice/i.test(v.name);})[0]||k[0];
+  var finite=0,iniziate=0,chiuso=false,t0=0,fermo=0,stima=t.length*75+f.length*350+1200,s=speechSynthesis;
+  function chiudi(come){if(chiuso)return;chiuso=true;clearInterval(g);vive=[];parla=false;document.body.className='';spia('sV',false);
+    nota('voce: '+iniziate+'/'+f.length+' iniziate, '+finite+' finite, '+((Date.now()-t0)/1000).toFixed(1)+' s, chiusa da '+come);
+    sessione('play-and-record');ascoltaTra(400);}
+  s.cancel();
+  setTimeout(function(){t0=Date.now();f.forEach(function(x){var u=new SpeechSynthesisUtterance(x);u.lang='it-IT';if(al)u.voice=al;vive.push(u);
+    u.onstart=function(){iniziate++;R.ini++;};u.onend=function(){finite++;R.fin++;if(finite>=f.length)chiudi('fine');};
+    u.onerror=function(e){nota('errore voce: '+(e.error||'?'));if(++finite>=f.length)chiudi('errore');};s.speak(u);});},300);
+  var g=setInterval(function(){if(!t0)return;var e=Date.now()-t0;
+    if(e>1500&&!s.speaking&&!s.pending){if(++fermo>=3)return chiudi('silenzio');}else fermo=0;
+    if(e>stima*1.6){R.tempo++;s.cancel();chiudi('tempo');}},300);
 }
 
 $('via').onclick=function(){
   if(acceso)return;acceso=true;this.style.display='none';stato('Mi sto svegliando...');
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().then(function(p){R.persist=p?'si':'no';});}catch(e){}
-  schermo();ascoltaOra();setTimeout(camera,2500);
+  schermo();ascoltaOra();setTimeout(function c(){parla?setTimeout(c,1000):camera();},2500);
 };
 $('prova').onclick=function(){di('Ciao! Se mi senti, la voce funziona.');};
 document.addEventListener('visibilitychange',function(){
@@ -145,7 +157,7 @@ document.addEventListener('visibilitychange',function(){
 });
 function report(){
   var p='?';try{p=localStorage.getItem('nova_prima')||'?';}catch(e){}
-  return ['NOVA PAGINA - prova 1','Aperta da: '+dove,
+  return ['NOVA PAGINA - prova 2','Aperta da: '+dove,
   'Memoria: aperture '+aperture+' (secondo archivio '+R.idb+'), prima volta '+p+', permanente '+R.persist,
   'Ascolto: supportato '+(SR?'si':'no')+', in ascolto ora '+(ascolta?'si':'no')+', avvii '+R.avvii+', fini '+R.fini+', errori '+R.errori+', ultimo errore '+R.ultimoErr+', chiamate a Nova '+R.chiamate,
   'Ultima frase sentita: '+($('sentito').textContent.replace('👂 ','')||'nessuna'),
