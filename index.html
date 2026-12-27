@@ -32,15 +32,15 @@ video{display:none}
 <div id="stato">Tocca "Accendi Nova" per cominciare</div>
 <div id="sentito"></div>
 <div id="spie"><span id="sA">Ascolto</span><span id="sV">Voce</span><span id="sF">Fotocamera</span><span id="sS">Schermo acceso</span></div>
-<div><button id="via">Accendi Nova</button><button id="prova">Prova voce</button><button id="rep">Copia report</button></div>
-<small style="color:#678">prova 3</small>
+<div><button id="via">Accendi Nova</button><button id="prova">Prova voce</button><button id="cam" hidden>Spegni fotocamera</button><button id="rep">Copia report</button></div>
+<small style="color:#678">prova 4</small>
 <textarea id="testo" readonly hidden style="width:90%;height:180px"></textarea>
 <video id="v" muted playsinline></video>
 <script>
 (function(){
 'use strict';
 var $=function(i){return document.getElementById(i)};
-var R={avvii:0,fini:0,errori:0,ultimoErr:'nessuno',chiamate:0,ini:0,fin:0,tempo:0,foto:0,camera:'non chiesta',mov:0,schermo:'non chiesto',persist:'?',idb:'?'};
+var R={mic:0,suoni:0,parlato:0,risultati:0,sordo:0,avvii:0,fini:0,errori:0,ultimoErr:'nessuno',chiamate:0,ini:0,fin:0,tempo:0,foto:0,camera:'non chiesta',mov:0,schermo:'non chiesto',persist:'?',idb:'?'};
 var eventi=[],acceso=false,parla=false,rec=null,ascolta=false,blocco=null,ultimo='',timer=0;
 function nota(t){eventi.push(new Date().toLocaleTimeString('it-IT')+' '+t);if(eventi.length>20)eventi.shift();}
 function stato(t){$('stato').textContent=t;}
@@ -68,32 +68,44 @@ function schermo(){
 }
 
 /* fotocamera: resta tutto sull'iPad, nessuna immagine viene salvata o inviata */
+var flusso=null,giro=0,inCamera=false;
 function camera(){
   if(!navigator.mediaDevices){R.camera='non supportata';return;}
+  ferma();inCamera=true;var fatto=function(){inCamera=false;ascoltaTra(900);};setTimeout(function(){if(inCamera)fatto();},8000);
   navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:160,height:120}}).then(function(s){
     var v=$('v'),c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true}),a=null;
+    flusso=s;$('cam').hidden=false;$('cam').textContent='Spegni fotocamera';fatto();
     c.width=64;c.height=48;v.srcObject=s;v.play().catch(function(){});
     R.camera='accesa';spia('sF',true);nota('fotocamera accesa');
     s.getVideoTracks()[0].addEventListener('ended',function(){R.camera='chiusa dall\'iPad';spia('sF',false);nota('fotocamera chiusa');});
-    setInterval(function(){if(v.readyState<2)return;x.drawImage(v,0,0,64,48);var d=x.getImageData(0,0,64,48).data,n=0;
+    giro=setInterval(function(){if(v.readyState<2)return;x.drawImage(v,0,0,64,48);var d=x.getImageData(0,0,64,48).data,n=0;
       if(a)for(var i=0;i<d.length;i+=4)if(Math.abs(d[i]-a[i])>18)n++;
       a=d;R.foto++;R.mov=Math.round(R.mov*.9+n*.1);},300);
-  }).catch(function(e){R.camera='no ('+e.name+')';nota('fotocamera: '+e.name);});
+  }).catch(function(e){R.camera='no ('+e.name+')';nota('fotocamera: '+e.name);fatto();});
 }
+
+function spegniCamera(){if(!flusso)return;clearInterval(giro);flusso.getTracks().forEach(function(t){t.stop();});flusso=null;R.camera='spenta da te';spia('sF',false);$('cam').textContent='Accendi fotocamera';nota('fotocamera spenta');ferma();ascoltaTra(900);}
+$('cam').onclick=function(){flusso?spegniCamera():camera();};
 
 /* ascolto */
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-function ferma(){clearTimeout(timer);ultimo='';if(rec){var r=rec;rec=null;r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort();}catch(e){}}ascolta=false;spia('sA',false);}
+function ferma(){clearTimeout(timer);ultimo='';if(rec){var r=rec;rec=null;r.onaudiostart=r.onsoundstart=r.onspeechstart=r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort();}catch(e){}}ascolta=false;spia('sA',false);}
+var vivo=0;
+/* se per 15 secondi non arriva niente, l'ascolto potrebbe essere sordo: lo riavvio */
+setInterval(function(){if(ascolta&&!parla&&!timer0()&&Date.now()-vivo>15000){R.sordo++;ferma();ascoltaTra(400);}},1000);
+function timer0(){return ultimo!=='';}
 var att=0,rifiuti=0,saluto=false;
 function ascoltaTra(ms){clearTimeout(att);att=setTimeout(ascoltaOra,ms);}
 function ascoltaOra(){
-  if(!acceso||parla||document.visibilityState==='hidden')return;
+  if(!acceso||parla||inCamera||document.visibilityState==='hidden')return;
   if(!SR){stato('Qui il riconoscimento vocale non esiste');R.ultimoErr='non supportato';return;}
   ferma();
   var r=rec=new SR();r.lang='it-IT';r.continuous=true;r.interimResults=true;
-  r.onstart=function(){R.avvii++;ascolta=true;spia('sA',true);stato('Di\' "Nova" e poi una domanda');
+  r.onstart=function(){R.avvii++;ascolta=true;vivo=Date.now();spia('sA',true);stato('Di\' "Nova" e poi una domanda');
     if(saluto){saluto=false;setTimeout(function(){if(!parla)di('Ciao! Sono pronta, dimmi pure.');},900);}};
+  r.onaudiostart=function(){R.mic++;};r.onsoundstart=function(){R.suoni++;vivo=Date.now();};r.onspeechstart=function(){R.parlato++;vivo=Date.now();};
   r.onresult=function(e){
+    R.risultati++;vivo=Date.now();
     rifiuti=0;var t='';for(var i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript;
     t=t.trim();if(!t)return;ultimo=t;$('sentito').textContent='👂 '+t;
     clearTimeout(timer);timer=setTimeout(function(){fine(t);},1300);
@@ -138,7 +150,7 @@ function di(t,riprova){
     if(!iniziate&&!visto&&!riprova){nota('voce muta, riprovo in un altro modo');di(t,true);return;}
     parla=false;document.body.className='';spia('sV',false);
     nota('voce: '+iniziate+'/'+f.length+' iniziate, '+finite+' finite, '+((Date.now()-t0)/1000).toFixed(1)+' s, chiusa da '+come+(riprova?' (secondo tentativo)':''));
-    sessione('play-and-record');ascoltaTra(400);}
+    sessione('play-and-record');ascoltaTra(900);}
   if(s.speaking||s.pending)s.cancel();
   setTimeout(function(){t0=Date.now();f.forEach(function(x){var u=new SpeechSynthesisUtterance(x);u.lang='it-IT';if(al)u.voice=al;vive.push(u);
     u.onstart=function(){iniziate++;R.ini++;};u.onend=function(){finite++;R.fin++;if(finite>=f.length)chiudi('fine');};
@@ -162,9 +174,10 @@ document.addEventListener('visibilitychange',function(){
 });
 function report(){
   var p='?';try{p=localStorage.getItem('nova_prima')||'?';}catch(e){}
-  return ['NOVA PAGINA - prova 3','Aperta da: '+dove,
+  return ['NOVA PAGINA - prova 4','Aperta da: '+dove,
   'Memoria: aperture '+aperture+' (secondo archivio '+R.idb+'), prima volta '+p+', permanente '+R.persist,
   'Ascolto: supportato '+(SR?'si':'no')+', in ascolto ora '+(ascolta?'si':'no')+', avvii '+R.avvii+', fini '+R.fini+', errori '+R.errori+', ultimo errore '+R.ultimoErr+', chiamate a Nova '+R.chiamate,
+  'Microfono: aperto '+R.mic+', suoni '+R.suoni+', parlato '+R.parlato+', risultati '+R.risultati+', riavvii per silenzio '+R.sordo,
   'Ultima frase sentita: '+($('sentito').textContent.replace('👂 ','')||'nessuna'),
   'Alice: voci italiane '+voci().length+', frasi iniziate '+R.ini+', finite '+R.fin+', chiuse a tempo '+R.tempo,
   'Fotocamera: '+R.camera+', immagini '+R.foto+', movimento medio '+R.mov,
